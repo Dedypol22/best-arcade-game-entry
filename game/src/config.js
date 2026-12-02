@@ -29,6 +29,15 @@ export const COMBO_MAX = 12;
 export const COMBO_WINDOW_SECONDS = 4;
 export const GRAZE_DISTANCE = 34;
 export const GRAZE_SCORE = 25;
+// RISK RING: the one named risk system. A dashed ring around the Warden
+// marks the graze zone; every graze lights one of its five segments.
+// A full ring ignites: +2 combo steps and a bonus, then the ring resets.
+// Taking a hit empties the ring — the reward is paid only for staying
+// close to danger without being touched.
+export const RISK_RING_SEGMENTS = 5;
+export const RISK_RING_RADIUS = 51;
+export const RISK_RING_IGNITION_BONUS = 150;
+export const RISK_RING_COMBO_STEPS = 2;
 export const CHAIN_KILL_WINDOW = 0.6;
 export const CHAIN_KILL_SCORE = 50;
 export const NO_HIT_WAVE_BONUS = 1000;
@@ -83,6 +92,8 @@ export const COLOURS = {
   livesText: '#ffd75e',
   waveText: '#39e6ff',
   comboText: '#ff4fd8',
+  riskRing: '#7dffd4',
+  riskRingLit: '#ffd75e',
   danger: '#ff3b30',
   gem: '#7dffd4',
   bulletPlayer: '#fff3b0',

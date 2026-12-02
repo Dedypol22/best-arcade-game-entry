@@ -123,8 +123,12 @@ window.__game = {
   get lives() { return state.player.lives; },
   get hp() { return state.player.hp; },
   get enemies() { return enemiesRemaining(state); },
+  get enemyPositions() { return state.enemies.filter((e) => !e.dead).map((e) => ({ x: e.x, y: e.y, hp: e.hp, species: e.species })); },
   get kills() { return state.kills; },
   get combo() { return state.combo; },
+  get riskRingPips() { return state.riskRingPips; },
+  get ringIgnitions() { return state.riskRingIgnitions; },
+  get grazeCount() { return state.grazeCount; },
   get player() { return { x: state.player.x, y: state.player.y }; },
   get shotsFired() { return state.shotsFired; },
   get treesAlive() { return treesAliveCount(state); },
@@ -188,5 +192,16 @@ window.__game = {
     state.spawnQueue = [];
     state.boss = null;
     return true;
+  },
+  grazeOnce() {
+    // Test hook: drop one enemy shard just inside the RISK RING so the
+    // next update registers a real graze through the normal bullet path.
+    const p = state.player;
+    state.enemyBullets.push({
+      x: p.x + 38, y: p.y, vx: 0, vy: 120, radius: 5, damage: 12,
+      kind: 'shard', colour: '#ff5e7a', life: 0.4, fromPlayer: false,
+      grazed: false, sourceSpecies: 'spitter', sourceName: 'Spitter Moth',
+    });
+    return state.riskRingPips;
   },
 };

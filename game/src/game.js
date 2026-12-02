@@ -7,6 +7,7 @@ import {
   DASH_COOLDOWN_SECONDS, DASH_SECONDS, DASH_SPEED_MULTIPLIER, DIFFICULTIES, EXTRA_LIFE_EVERY,
   GEM_SCORE, GEM_STREAK_STEP, GRAZE_DISTANCE, GRAZE_SCORE, MAX_WAVES_BEFORE_ENDLESS,
   NOVA_DAMAGE, NOVA_RADIUS, NO_HIT_WAVE_BONUS, PLAYER_BASE_HP, PLAYER_BASE_SPEED,
+  RISK_RING_COMBO_STEPS, RISK_RING_IGNITION_BONUS, RISK_RING_SEGMENTS,
   PLAYER_RADIUS, PLAYER_START_LIVES, RESPAWN_INVULNERABLE_SECONDS, TREE_MAX_HP,
   TREE_PRESERVED_BONUS, TREE_SPOTS, BOSS_TIME_BONUS_PER_SECOND,
 } from './config.js';
@@ -92,6 +93,9 @@ export function createGame(seed = 1) {
     gemStreak: 0,
     grazeCount: 0,
     chainKillCount: 0,
+    riskRingPips: 0,
+    riskRingIgnitions: 0,
+    riskRingFlash: 0,
     lastKillAt: -10,
     hitThisWave: false,
     nextExtraLifeAt: EXTRA_LIFE_EVERY,
@@ -201,6 +205,28 @@ export function registerKillCombo(state, enemy) {
   state.lastKillAt = now;
 }
 
+// RISK RING: each graze lights one segment of the ring drawn around the
+// Warden. Lighting all five segments ignites the ring — the combo climbs
+// two steps at once and a bonus lands — then the ring empties and the
+// player must earn it again, one near miss at a time.
+export function registerRiskRingGraze(state) {
+  state.riskRingPips += 1;
+  state.riskRingFlash = 1;
+  if (state.riskRingPips >= RISK_RING_SEGMENTS) igniteRiskRing(state);
+}
+
+export function igniteRiskRing(state) {
+  state.riskRingPips = 0;
+  state.riskRingIgnitions += 1;
+  state.riskRingFlash = 1;
+  state.combo = Math.min(COMBO_MAX, state.combo + RISK_RING_COMBO_STEPS);
+  state.comboTimer = COMBO_WINDOW_SECONDS;
+  state.bestCombo = Math.max(state.bestCombo, state.combo);
+  addScore(state, RISK_RING_IGNITION_BONUS, state.player.x, state.player.y - 52, 'RING IGNITION');
+  spawnNovaRing(state.fx, state.player.x, state.player.y, COLOURS.riskRingLit);
+  burstSparks(state.fx, state.player.x, state.player.y, COLOURS.riskRingLit, 12, state.rng);
+}
+
 export function killEnemy(state, enemy, events) {
   enemy.dead = true;
   registerKillCombo(state, enemy);
@@ -256,6 +282,7 @@ export function hurtPlayer(state, amount, cause, speciesId, events) {
   state.hitThisWave = true;
   state.combo = 1;
   state.comboTimer = 0;
+  state.riskRingPips = 0;
   p.invulnerableUntil = state.time + 0.7;
   addScreenShake(state.fx, 7);
   burstSparks(state.fx, p.x, p.y, '#ff4fd8', 10, state.rng);
@@ -568,6 +595,7 @@ export function updateBullets(state, dt, events) {
       b.grazed = true;
       state.grazeCount += 1;
       addScore(state, GRAZE_SCORE, p.x, p.y - 30, 'GRAZE');
+      registerRiskRingGraze(state);
       sfx.sfxGraze(state.audio);
     }
     if (d < p.radius + b.radius) {
@@ -675,6 +703,7 @@ export function updateGame(state, dt, input) {
     }
   }
   state.lowHpPulse += dt * 5;
+  state.riskRingFlash = Math.max(0, state.riskRingFlash - dt * 3);
   updateSpawning(state, dt);
   updatePlayer(state, dt, input, events);
   refreshShieldAuras(state);
@@ -728,5 +757,7 @@ export function runStats(state) {
     gems: state.gemsCollected,
     grazes: state.grazeCount,
     chains: state.chainKillCount,
+    ringIgnitions: state.riskRingIgnitions,
+    ringPips: state.riskRingPips,
   };
 }

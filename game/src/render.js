@@ -3,7 +3,7 @@
 // arcade HUD (score top, lives corner, wave corner), and the title,
 // upgrade-draft, victory and game-over screens.
 
-import { ARENA, COLOURS, COMBO_MAX, COMBO_WINDOW_SECONDS, DIFFICULTIES, PLAYER_BASE_HP } from './config.js';
+import { ARENA, COLOURS, COMBO_MAX, COMBO_WINDOW_SECONDS, DIFFICULTIES, PLAYER_BASE_HP, RISK_RING_RADIUS, RISK_RING_SEGMENTS } from './config.js';
 import { WEAPONS } from './weapons.js';
 import { enemiesRemaining, runStats, treesAliveCount } from './game.js';
 import { drawParticles, drawPopups } from './particles.js';
@@ -300,6 +300,42 @@ export function drawWardenLumen(ctx, state) {
   }
   ctx.restore();
   drawAimReticle(ctx, state);
+}
+
+// RISK RING: five arc segments around the Warden mark the graze zone.
+// Unlit segments sit faint teal; each graze lights one segment gold.
+// A full ring ignites for +2 combo steps (see igniteRiskRing in game.js).
+export function drawRiskRing(ctx, state) {
+  if (state.mode === 'gameover' || state.mode === 'title') return;
+  const p = state.player;
+  const flash = state.riskRingFlash || 0;
+  const radius = RISK_RING_RADIUS + flash * 5;
+  const gap = 0.22;
+  ctx.save();
+  for (let i = 0; i < RISK_RING_SEGMENTS; i++) {
+    const start = -Math.PI / 2 + (i / RISK_RING_SEGMENTS) * Math.PI * 2 + gap / 2;
+    const end = -Math.PI / 2 + ((i + 1) / RISK_RING_SEGMENTS) * Math.PI * 2 - gap / 2;
+    const lit = i < state.riskRingPips;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, radius, start, end);
+    if (lit) {
+      ctx.strokeStyle = COLOURS.riskRingLit;
+      ctx.lineWidth = 5;
+      ctx.shadowColor = COLOURS.riskRingLit;
+      ctx.shadowBlur = 12 + flash * 14;
+      ctx.globalAlpha = 0.95;
+    } else {
+      ctx.strokeStyle = COLOURS.riskRing;
+      ctx.lineWidth = 2;
+      ctx.shadowBlur = 0;
+      ctx.globalAlpha = 0.4 + flash * 0.3;
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+  if (state.riskRingPips > 0) {
+    plainText(ctx, `RISK RING ${state.riskRingPips}/${RISK_RING_SEGMENTS}`, p.x, p.y + radius + 20, 12, COLOURS.riskRingLit, 'center', true);
+  }
 }
 
 export function drawAimReticle(ctx, state) {
@@ -1112,12 +1148,32 @@ export function drawBottomHud(ctx, state) {
   const p = state.player;
   ctx.save();
   ctx.fillStyle = 'rgba(8,4,28,0.72)';
-  ctx.fillRect(26, 668, 380, 38);
+  ctx.fillRect(26, 634, 380, 72);
   ctx.fillRect(874, 668, 380, 38);
   ctx.restore();
-  plainText(ctx, `◆ GEMS ${state.gemsCollected}`, 40, 694, 19, COLOURS.gem, 'left', true);
-  plainText(ctx, `★ NOVA x${p.novas}`, 190, 694, 19, '#ffffff', 'left', true);
-  plainText(ctx, `DASH ${'▮'.repeat(p.dashChargesLeft)}${'▯'.repeat(Math.max(0, state.mods.dashCharges - p.dashChargesLeft))}`, 300, 694, 15, '#ffd75e', 'left', true);
+  plainText(ctx, `◆ GEMS ${state.gemsCollected}`, 40, 662, 19, COLOURS.gem, 'left', true);
+  plainText(ctx, `★ NOVA x${p.novas}`, 190, 662, 19, '#ffffff', 'left', true);
+  plainText(ctx, `DASH ${'▮'.repeat(p.dashChargesLeft)}${'▯'.repeat(Math.max(0, state.mods.dashCharges - p.dashChargesLeft))}`, 300, 662, 15, '#ffd75e', 'left', true);
+  plainText(ctx, 'RISK RING', 40, 694, 15, COLOURS.riskRing, 'left', true);
+  for (let i = 0; i < RISK_RING_SEGMENTS; i++) {
+    const cx = 158 + i * 24;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, 688, 7, 0, Math.PI * 2);
+    if (i < state.riskRingPips) {
+      ctx.fillStyle = COLOURS.riskRingLit;
+      ctx.shadowColor = COLOURS.riskRingLit;
+      ctx.shadowBlur = 10;
+      ctx.fill();
+    } else {
+      ctx.strokeStyle = COLOURS.riskRing;
+      ctx.lineWidth = 2;
+      ctx.globalAlpha = 0.65;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  plainText(ctx, '5 grazes = +2 combo', 392, 694, 12, '#cfd6ff', 'right', true);
   const weapon = WEAPONS[p.weapon];
   const timer = p.weaponTimer > 0 ? ` ${Math.ceil(p.weaponTimer)}s` : '';
   plainText(ctx, weapon.name + timer, 1240, 694, 20, weapon.colour, 'right', true);
@@ -1273,12 +1329,12 @@ export function drawUpgradeDraft(ctx, state) {
   const stats = runStats(state);
   ctx.save();
   ctx.fillStyle = 'rgba(8,4,28,0.88)';
-  ctx.fillRect(340, 606, 600, 62);
+  ctx.fillRect(430, 606, 560, 62);
   ctx.strokeStyle = '#ffd75e';
-  ctx.strokeRect(340, 606, 600, 62);
+  ctx.strokeRect(430, 606, 560, 62);
   ctx.restore();
-  plainText(ctx, `SCORE ${formatScore(stats.score)}   KILLS ${stats.kills}   ACCURACY ${stats.accuracy}%   BEST COMBO x${stats.bestCombo}   TREES ${stats.treesSaved}/5`, 640, 634, 17, '#ffffff', 'center', true);
-  plainText(ctx, `GEMS ${stats.gems}   GRAZES ${stats.grazes}   CHAINS ${stats.chains}   UPGRADES TAKEN ${state.mods.taken.length}`, 640, 656, 14, '#cfd6ff');
+  plainText(ctx, `SCORE ${formatScore(stats.score)}   KILLS ${stats.kills}   ACCURACY ${stats.accuracy}%   BEST COMBO x${stats.bestCombo}   TREES ${stats.treesSaved}/5`, 710, 634, 17, '#ffffff', 'center', true);
+  plainText(ctx, `GEMS ${stats.gems}   GRAZES ${stats.grazes}   CHAINS ${stats.chains}   RING IGNITIONS ${stats.ringIgnitions}   UPGRADES TAKEN ${state.mods.taken.length}`, 710, 656, 14, '#cfd6ff');
 }
 
 function drawButton(ctx, rect, label, colour, sublabel = '') {
@@ -1306,14 +1362,14 @@ export function drawTitleScreen(ctx, state) {
   ctx.restore();
   neonText(ctx, 'PRISM HARVEST', 640, 150, 84, '#ffd75e', 'center', '#ff4fd8');
   neonText(ctx, 'NEON ORCHARD SIEGE', 640, 198, 34, '#39e6ff');
-  plainText(ctx, 'Shatter the shard-moths before they eat the five crystal trees. Risky grazes and chain-kills feed your combo.', 640, 240, 19, '#ffffff');
+  plainText(ctx, 'Shatter the shard-moths before they eat the five crystal trees. Graze bullets inside your RISK RING to ignite the combo.', 640, 240, 19, '#ffffff');
   const controls = [
     'WASD / ARROWS — move        MOUSE — aim        HOLD CLICK / J — fire',
     'SPACE / SHIFT — dash        E / RIGHT CLICK — Starfall Nova bomb',
     '1–3 — pick upgrade        P — pause        M — mute        R — instant restart',
   ];
   controls.forEach((line, i) => plainText(ctx, line, 640, 286 + i * 30, 18, '#cfd6ff', 'center', true));
-  plainText(ctx, '12 moth species · 9 prism weapons · 12 upgrades · 30 waves · 5 bosses', 640, 392, 20, '#7dffd4', 'center', true);
+  plainText(ctx, '12 moth species · 9 prism weapons · 12 upgrades · 30 waves · 5 bosses · RISK RING graze system', 640, 392, 20, '#7dffd4', 'center', true);
   plainText(ctx, `BEST SCORE ${formatScore(state.bestScore)}`, 640, 428, 18, '#ffd75e', 'center', true);
   plainText(ctx, 'DIFFICULTY', 640, 462, 15, '#cfd6ff', 'center', true);
   drawButton(ctx, TITLE_BUTTONS.sprout, 'SPROUT', '#a8ff5e', 'gentle · score x0.8');
@@ -1326,6 +1382,7 @@ export function drawTitleScreen(ctx, state) {
 export function drawGameOverScreen(ctx, state) {
   drawArena(ctx, state);
   for (const tree of state.trees) drawCrystalTree(ctx, tree, state);
+  drawGemsAndPickups(ctx, state);
   ctx.save();
   ctx.fillStyle = 'rgba(10,2,20,0.72)';
   ctx.fillRect(0, 0, ARENA.width, ARENA.height);
@@ -1342,11 +1399,21 @@ export function drawGameOverScreen(ctx, state) {
     [`BEST COMBO`, `x${stats.bestCombo}`],
     [`TREES SAVED`, `${stats.treesSaved} / 5`],
     [`GRAZES / CHAINS`, `${stats.grazes} / ${stats.chains}`],
+    [`RING IGNITIONS`, `${stats.ringIgnitions}`],
   ];
+  ctx.save();
+  ctx.fillStyle = 'rgba(8,4,28,0.55)';
+  ctx.strokeStyle = 'rgba(255,215,94,0.5)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(405, 352, 470, 224, 12);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
   rows.forEach(([label, value], i) => {
-    const y = 386 + i * 32;
-    plainText(ctx, label, 470, y, 19, '#cfd6ff', 'right', true);
-    plainText(ctx, value, 800, y, 19, '#ffffff', 'left', true);
+    const y = 384 + i * 30;
+    plainText(ctx, label, 600, y, 19, '#cfd6ff', 'right', true);
+    plainText(ctx, value, 700, y, 19, '#ffffff', 'left', true);
   });
   drawButton(ctx, GAMEOVER_RESTART_BUTTON, '↻ RESTART NOW', '#ffd75e', 'or press R — instant');
   drawHud(ctx, state);
@@ -1392,6 +1459,7 @@ export function render(ctx, state) {
   drawGemsAndPickups(ctx, state);
   const sorted = state.enemies.slice().sort((a, b) => a.y - b.y);
   for (const enemy of sorted) if (!enemy.dead) drawEnemy(ctx, enemy);
+  drawRiskRing(ctx, state);
   drawWardenLumen(ctx, state);
   drawBullets(ctx, state);
   drawParticles(ctx, state.fx);
