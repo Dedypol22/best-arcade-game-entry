@@ -1,5 +1,6 @@
 // config.js — every constant the orchard runs on: arena geometry, the
-// neon palette per species, scoring values and difficulty multipliers.
+// neon palette per species, scoring values (including graze-chain
+// scoring) and difficulty multipliers.
 
 export const ARENA = {
   width: 1280,
@@ -29,6 +30,12 @@ export const COMBO_MAX = 12;
 export const COMBO_WINDOW_SECONDS = 4;
 export const GRAZE_DISTANCE = 34;
 export const GRAZE_SCORE = 25;
+export const GRAZE_CHAIN_WINDOW_SECONDS = 3;
+export const GRAZE_CHAIN_STEP = 5;
+export const GRAZE_CHAIN_SCORE_STEP = 5;
+export const GRAZE_CHAIN_SURGE_AT = 10;
+export const NOVA_HITSTOP_SECONDS = 0.12;
+export const BOSS_KILL_HITSTOP_SECONDS = 0.08;
 export const CHAIN_KILL_WINDOW = 0.6;
 export const CHAIN_KILL_SCORE = 50;
 export const NO_HIT_WAVE_BONUS = 1000;
@@ -90,4 +97,6 @@ export const COLOURS = {
   bannerText: '#ffffff',
   cardFace: '#1d1250',
   cardEdge: '#ffd75e',
+  grazeChain: '#7dffd4',
+  gilded: '#ffd700',
 };

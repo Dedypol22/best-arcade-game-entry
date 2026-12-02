@@ -3,10 +3,11 @@
 // win/lose with a named death cause for every death.
 
 import {
-  ARENA, CHAIN_KILL_SCORE, CHAIN_KILL_WINDOW, COLOURS, COMBO_MAX, COMBO_WINDOW_SECONDS,
+  ARENA, BOSS_KILL_HITSTOP_SECONDS, CHAIN_KILL_SCORE, CHAIN_KILL_WINDOW, COLOURS, COMBO_MAX, COMBO_WINDOW_SECONDS,
   DASH_COOLDOWN_SECONDS, DASH_SECONDS, DASH_SPEED_MULTIPLIER, DIFFICULTIES, EXTRA_LIFE_EVERY,
-  GEM_SCORE, GEM_STREAK_STEP, GRAZE_DISTANCE, GRAZE_SCORE, MAX_WAVES_BEFORE_ENDLESS,
-  NOVA_DAMAGE, NOVA_RADIUS, NO_HIT_WAVE_BONUS, PLAYER_BASE_HP, PLAYER_BASE_SPEED,
+  GEM_SCORE, GEM_STREAK_STEP, GRAZE_CHAIN_SCORE_STEP, GRAZE_CHAIN_STEP, GRAZE_CHAIN_SURGE_AT,
+  GRAZE_CHAIN_WINDOW_SECONDS, GRAZE_DISTANCE, GRAZE_SCORE, MAX_WAVES_BEFORE_ENDLESS,
+  NOVA_DAMAGE, NOVA_HITSTOP_SECONDS, NOVA_RADIUS, NO_HIT_WAVE_BONUS, PLAYER_BASE_HP, PLAYER_BASE_SPEED,
   PLAYER_RADIUS, PLAYER_START_LIVES, RESPAWN_INVULNERABLE_SECONDS, TREE_MAX_HP,
   TREE_PRESERVED_BONUS, TREE_SPOTS, BOSS_TIME_BONUS_PER_SECOND,
 } from './config.js';
@@ -15,10 +16,10 @@ import {
   FIRE_FUNCTIONS, WEAPON_DROP_POOL, WEAPONS, applyUpgrade, draftUpgradeChoices,
   freshMods, orbitBladesTick,
 } from './weapons.js';
-import { buildSpawnQueue, gateForSpawn, spawnBoss, updateBoss, wavePatternFor } from './waves.js';
+import { buildSpawnQueue, gateForSpawn, gildedSurgeSpawn, spawnBoss, updateBoss, wavePatternFor } from './waves.js';
 import {
-  addDashTrailPoint, addScreenShake, burstShards, burstSparks, makeParticleSystem,
-  spawnDamageNumber, spawnNovaRing, spawnScorePopup, updateParticles,
+  addDashTrailPoint, addScreenShake, burstGrazeChain, burstShards, burstSparks, makeParticleSystem,
+  spawnDamageNumber, spawnHitstopRing, spawnNovaRing, spawnScorePopup, updateParticles,
 } from './particles.js';
 import * as sfx from './audio.js';
 import { angleTo, clamp, distance, makeRng } from './random.js';
@@ -91,6 +92,11 @@ export function createGame(seed = 1) {
     gemsCollected: 0,
     gemStreak: 0,
     grazeCount: 0,
+    grazeChain: 0,
+    grazeChainTimer: 0,
+    bestGrazeChain: 0,
+    gildedSurgeCount: 0,
+    hitstopTimer: 0,
     chainKillCount: 0,
     lastKillAt: -10,
     hitThisWave: false,
@@ -184,6 +190,47 @@ export function addScore(state, base, x, y, label = '') {
   return gained;
 }
 
+export function registerGrazeChain(state) {
+  const p = state.player;
+  state.grazeChain += 1;
+  state.grazeChainTimer = GRAZE_CHAIN_WINDOW_SECONDS;
+  state.bestGrazeChain = Math.max(state.bestGrazeChain, state.grazeChain);
+  state.grazeCount += 1;
+  const base = GRAZE_SCORE + Math.min(60, (state.grazeChain - 1) * GRAZE_CHAIN_SCORE_STEP);
+  addScore(state, base, p.x, p.y - 30, 'GRAZE');
+  sfx.sfxGraze(state.audio);
+  if (state.grazeChain % GRAZE_CHAIN_STEP === 0) {
+    state.combo = Math.min(COMBO_MAX, state.combo + 1);
+    state.comboTimer = COMBO_WINDOW_SECONDS;
+    state.bestCombo = Math.max(state.bestCombo, state.combo);
+    spawnScorePopup(state.fx, p.x, p.y - 56, `GRAZE CHAIN x${state.grazeChain} — COMBO x${state.combo}`, COLOURS.grazeChain, true);
+    burstGrazeChain(state.fx, p.x, p.y, state.rng);
+  }
+  if (state.grazeChain % GRAZE_CHAIN_SURGE_AT === 0) triggerGildedSurge(state);
+}
+
+export function triggerGildedSurge(state) {
+  const elite = gildedSurgeSpawn(state);
+  state.enemies.push(elite);
+  state.gildedSurgeCount += 1;
+  showBanner(state, 'GILDED ELITE — GRAZE SURGE!', COLOURS.gilded, 2);
+  spawnScorePopup(state.fx, elite.x, elite.y - 40, 'GILDED!', COLOURS.gilded, true);
+  burstShards(state.fx, elite.x, elite.y, COLOURS.gilded, 14, state.rng, 240);
+  sfx.sfxBossAlarm(state.audio);
+}
+
+export function decayGrazeChain(state, dt) {
+  if (state.grazeChain > 0) {
+    state.grazeChainTimer -= dt;
+    if (state.grazeChainTimer <= 0) state.grazeChain = 0;
+  }
+}
+
+export function applyNovaHitstop(state, seconds) {
+  state.hitstopTimer = Math.max(state.hitstopTimer, seconds);
+  spawnHitstopRing(state.fx, state.player.x, state.player.y);
+}
+
 export function registerKillCombo(state, enemy) {
   state.kills += 1;
   const now = state.time;
@@ -220,6 +267,7 @@ export function killEnemy(state, enemy, events) {
     state.pickups.push({ x: enemy.x, y: enemy.y, weapon: weaponId, age: 0, radius: 16 });
   }
   if (enemy.isBoss) {
+    applyNovaHitstop(state, BOSS_KILL_HITSTOP_SECONDS);
     const seconds = Math.max(0, 60 - (state.time - enemy.bossStartedAt));
     addScore(state, Math.round(seconds * BOSS_TIME_BONUS_PER_SECOND), enemy.x, enemy.y - 44, 'SPEED');
     showBanner(state, `${enemy.name} SHATTERED`, '#ffd75e', 2.4);
@@ -256,6 +304,8 @@ export function hurtPlayer(state, amount, cause, speciesId, events) {
   state.hitThisWave = true;
   state.combo = 1;
   state.comboTimer = 0;
+  state.grazeChain = 0;
+  state.grazeChainTimer = 0;
   p.invulnerableUntil = state.time + 0.7;
   addScreenShake(state.fx, 7);
   burstSparks(state.fx, p.x, p.y, '#ff4fd8', 10, state.rng);
@@ -350,6 +400,8 @@ export function fireNovaBomb(state, events) {
     }
   }
   state.enemyBullets = state.enemyBullets.filter((b) => distance(p.x, p.y, b.x, b.y) > NOVA_RADIUS);
+  applyNovaHitstop(state, NOVA_HITSTOP_SECONDS);
+  spawnScorePopup(state.fx, p.x, p.y - 58, 'STARFALL NOVA — HITSTOP', '#ffffff', true);
   showBanner(state, 'STARFALL NOVA', '#ffffff', 1.4);
   return true;
 }
@@ -566,9 +618,7 @@ export function updateBullets(state, dt, events) {
     const d = distance(b.x, b.y, p.x, p.y);
     if (!b.grazed && d < GRAZE_DISTANCE + p.radius && d > p.radius + b.radius && state.mode === 'playing') {
       b.grazed = true;
-      state.grazeCount += 1;
-      addScore(state, GRAZE_SCORE, p.x, p.y - 30, 'GRAZE');
-      sfx.sfxGraze(state.audio);
+      registerGrazeChain(state);
     }
     if (d < p.radius + b.radius) {
       b.life = 0;
@@ -661,27 +711,30 @@ export function updateGame(state, dt, input) {
     updateParticles(state.fx, dt, state.rng);
     return;
   }
-  state.time += dt;
+  const stepDt = state.hitstopTimer > 0 ? dt * 0.08 : dt;
+  state.hitstopTimer = Math.max(0, state.hitstopTimer - dt);
+  state.time += stepDt;
   state.frameInput = input;
   const events = [];
-  state.waveBannerTimer = Math.max(0, state.waveBannerTimer - dt);
-  state.bannerTimer = Math.max(0, state.bannerTimer - dt);
-  state.pickupBannerTimer = Math.max(0, state.pickupBannerTimer - dt);
+  decayGrazeChain(state, stepDt);
+  state.waveBannerTimer = Math.max(0, state.waveBannerTimer - stepDt);
+  state.bannerTimer = Math.max(0, state.bannerTimer - stepDt);
+  state.pickupBannerTimer = Math.max(0, state.pickupBannerTimer - stepDt);
   if (state.combo > 1) {
-    state.comboTimer -= dt / state.mods.comboDecayMultiplier;
+    state.comboTimer -= stepDt / state.mods.comboDecayMultiplier;
     if (state.comboTimer <= 0) {
       state.combo = 1;
       state.gemStreak = 0;
     }
   }
-  state.lowHpPulse += dt * 5;
-  updateSpawning(state, dt);
-  updatePlayer(state, dt, input, events);
+  state.lowHpPulse += stepDt * 5;
+  updateSpawning(state, stepDt);
+  updatePlayer(state, stepDt, input, events);
   refreshShieldAuras(state);
   for (const enemy of state.enemies) {
     if (enemy.dead) continue;
-    if (enemy.isBoss) updateBoss(state, enemy, dt, events);
-    else updateEnemy(state, enemy, dt, events);
+    if (enemy.isBoss) updateBoss(state, enemy, stepDt, events);
+    else updateEnemy(state, enemy, stepDt, events);
     if (!enemy.burrowed && distance(enemy.x, enemy.y, state.player.x, state.player.y) < enemy.radius + state.player.radius) {
       const cause = enemy.isBoss
         ? 'Shattered by the ' + enemy.name.charAt(0) + enemy.name.slice(1).toLowerCase()
@@ -691,17 +744,17 @@ export function updateGame(state, dt, input) {
     }
   }
   handleEnemyEvents(state, events);
-  updateBullets(state, dt, events);
+  updateBullets(state, stepDt, events);
   handleEnemyEvents(state, events);
-  updatePickupsAndGems(state, dt);
-  updateMeteors(state, dt, events);
+  updatePickupsAndGems(state, stepDt);
+  updateMeteors(state, stepDt, events);
   handleEnemyEvents(state, events);
-  for (const web of state.webs) web.life -= dt;
+  for (const web of state.webs) web.life -= stepDt;
   state.webs = state.webs.filter((w) => w.life > 0);
-  for (const tree of state.trees) tree.flash = Math.max(0, tree.flash - dt * 5);
+  for (const tree of state.trees) tree.flash = Math.max(0, tree.flash - stepDt * 5);
   for (const spore of state.spores) {
-    spore.x += Math.sin(state.time * 0.4 + spore.phase) * spore.drift * dt;
-    spore.y += Math.cos(state.time * 0.3 + spore.phase) * spore.drift * 0.6 * dt;
+    spore.x += Math.sin(state.time * 0.4 + spore.phase) * spore.drift * stepDt;
+    spore.y += Math.cos(state.time * 0.3 + spore.phase) * spore.drift * 0.6 * stepDt;
   }
   state.enemies = state.enemies.filter((e) => !e.dead);
   updateParticles(state.fx, dt, state.rng);
@@ -728,5 +781,7 @@ export function runStats(state) {
     gems: state.gemsCollected,
     grazes: state.grazeCount,
     chains: state.chainKillCount,
+    bestGrazeChain: state.bestGrazeChain,
+    grazeChain: state.grazeChain,
   };
 }

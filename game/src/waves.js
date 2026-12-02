@@ -1,4 +1,5 @@
-// waves.js — the 30 named wave patterns with spawn scheduling, and the
+// waves.js — the 30 named wave patterns with spawn scheduling, the
+// Gilded surge spawns that a long graze chain calls down, and the
 // 5 bosses (every 5th wave) with their named attack-phase functions.
 
 import { spawnEnemy } from './enemies.js';
@@ -69,6 +70,23 @@ export function gateForSpawn(state, index) {
     y: gate.y + state.rng.range(-16, 16),
     gate,
   };
+}
+
+export function gildedSurgeGate(state) {
+  const gate = SPAWN_GATES[(state.gildedSurgeCount || 0) % SPAWN_GATES.length];
+  return {
+    x: gate.x + state.rng.range(-24, 24),
+    y: gate.y + state.rng.range(-16, 16),
+    gate,
+  };
+}
+
+export function gildedSurgeSpawn(state) {
+  const spot = gildedSurgeGate(state);
+  const enemy = spawnEnemy('elite', spot.x, spot.y, state.rng, state.difficulty);
+  enemy.gildedSurge = true;
+  enemy.huntsPlayer = true;
+  return enemy;
 }
 
 export const BOSSES = {

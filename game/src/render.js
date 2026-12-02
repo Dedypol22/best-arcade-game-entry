@@ -1,9 +1,11 @@
-// render.js — everything the eye sees: the neon orchard arena, crystal
-// trees, Warden Lumen, one draw function per moth species and boss, the
-// arcade HUD (score top, lives corner, wave corner), and the title,
-// upgrade-draft, victory and game-over screens.
+// render.js — everything the eye sees: the neon orchard arena with
+// spawn-gate markers and nebula glow, crystal trees with orchard
+// rings, Warden Lumen, one draw function per moth species and boss,
+// the arcade HUD (score top, lives corner, wave corner, graze-chain
+// meter), and the title, upgrade-draft, victory and game-over screens.
 
-import { ARENA, COLOURS, COMBO_MAX, COMBO_WINDOW_SECONDS, DIFFICULTIES, PLAYER_BASE_HP } from './config.js';
+import { ARENA, COLOURS, COMBO_MAX, COMBO_WINDOW_SECONDS, DIFFICULTIES, GRAZE_CHAIN_STEP, GRAZE_CHAIN_WINDOW_SECONDS, PLAYER_BASE_HP } from './config.js';
+import { SPAWN_GATES } from './waves.js';
 import { WEAPONS } from './weapons.js';
 import { enemiesRemaining, runStats, treesAliveCount } from './game.js';
 import { drawParticles, drawPopups } from './particles.js';
@@ -43,12 +45,106 @@ function plainText(ctx, text, x, y, size, colour, align = 'center', bold = false
   ctx.restore();
 }
 
+export function drawNebulaGlow(ctx, state) {
+  const spots = [
+    { x: 260, y: 250, r: 320, colour: 'rgba(255,79,216,0.10)' },
+    { x: 1020, y: 260, r: 340, colour: 'rgba(57,230,255,0.09)' },
+    { x: 640, y: 560, r: 380, colour: 'rgba(94,80,255,0.11)' },
+    { x: 1060, y: 580, r: 280, colour: 'rgba(255,215,94,0.08)' },
+  ];
+  for (const spot of spots) {
+    const grad = ctx.createRadialGradient(spot.x, spot.y, 10, spot.x, spot.y, spot.r);
+    grad.addColorStop(0, spot.colour);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(spot.x - spot.r, spot.y - spot.r, spot.r * 2, spot.r * 2);
+  }
+}
+
+export function drawSpawnGateMarkers(ctx, state) {
+  for (const gate of SPAWN_GATES) {
+    const active = state.gateGlow && gate.x === state.gateGlow.x && gate.y === state.gateGlow.y;
+    const pulse = 0.5 + 0.5 * Math.sin(state.time * 4 + gate.x * 0.01);
+    ctx.save();
+    ctx.globalAlpha = active ? 0.95 : 0.35 + pulse * 0.2;
+    ctx.strokeStyle = COLOURS.gilded;
+    ctx.fillStyle = COLOURS.gilded;
+    ctx.shadowColor = COLOURS.gilded;
+    ctx.shadowBlur = active ? 22 : 8;
+    ctx.lineWidth = active ? 3 : 2;
+    const r = active ? 16 : 10 + pulse * 2;
+    ctx.beginPath();
+    ctx.moveTo(gate.x, gate.y - r);
+    ctx.lineTo(gate.x + r * 0.7, gate.y);
+    ctx.lineTo(gate.x, gate.y + r);
+    ctx.lineTo(gate.x - r * 0.7, gate.y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(gate.x, gate.y, r + 7, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+export function drawOrchardRings(ctx, state) {
+  for (const tree of state.trees) {
+    if (tree.hp <= 0) continue;
+    ctx.save();
+    ctx.translate(tree.x, tree.y + 30);
+    ctx.strokeStyle = COLOURS.grazeChain;
+    ctx.globalAlpha = 0.3;
+    ctx.lineWidth = 2;
+    ctx.shadowColor = COLOURS.grazeChain;
+    ctx.shadowBlur = 10;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 56, 20, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + state.time * 0.4;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 50, Math.sin(a) * 17);
+      ctx.lineTo(Math.cos(a) * 60, Math.sin(a) * 22);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+export function drawGrazeChainMeter(ctx, state) {
+  if (!state.grazeChain || state.grazeChain <= 0) return;
+  const x = 268;
+  const y = 30;
+  ctx.save();
+  ctx.font = 'bold 15px "Segoe UI", Verdana, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = COLOURS.grazeChain;
+  ctx.shadowColor = COLOURS.grazeChain;
+  ctx.shadowBlur = 10;
+  ctx.fillText(`GRAZE CHAIN x${state.grazeChain}`, x, y);
+  ctx.shadowBlur = 0;
+  const rem = state.grazeChain % GRAZE_CHAIN_STEP;
+  const filled = rem === 0 ? GRAZE_CHAIN_STEP : rem;
+  for (let i = 0; i < GRAZE_CHAIN_STEP; i++) {
+    ctx.fillStyle = i < filled ? COLOURS.grazeChain : 'rgba(125,255,212,0.22)';
+    ctx.beginPath();
+    ctx.arc(x + 8 + i * 24, y + 14, 6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = 'rgba(125,255,212,0.25)';
+  ctx.fillRect(x, y + 28, 170, 5);
+  ctx.fillStyle = COLOURS.grazeChain;
+  ctx.fillRect(x, y + 28, 170 * Math.max(0, state.grazeChainTimer / GRAZE_CHAIN_WINDOW_SECONDS), 5);
+  ctx.restore();
+}
+
 export function drawArena(ctx, state) {
   const grad = ctx.createRadialGradient(640, 400, 80, 640, 400, 760);
   grad.addColorStop(0, COLOURS.floorMid);
   grad.addColorStop(1, COLOURS.floorDeep);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, ARENA.width, ARENA.height);
+  drawNebulaGlow(ctx, state);
   ctx.save();
   ctx.strokeStyle = COLOURS.floorGrid;
   ctx.lineWidth = 1;
@@ -87,6 +183,7 @@ export function drawArena(ctx, state) {
   ctx.shadowBlur = 18;
   ctx.strokeRect(ARENA.border, 96, ARENA.width - ARENA.border * 2, ARENA.height - 96 - 14);
   ctx.restore();
+  drawSpawnGateMarkers(ctx, state);
   if (state.gateGlow && state.mode === 'playing') {
     ctx.save();
     ctx.globalAlpha = 0.55 + 0.35 * Math.sin(state.time * 10);
@@ -290,9 +387,9 @@ export function drawWardenLumen(ctx, state) {
       ctx.rotate(a + Math.PI / 2);
       ctx.fillStyle = '#c86bff';
       ctx.shadowColor = '#c86bff';
-      ctx.shadowBlur = 14;
+      ctx.shadowBlur = 20;
       ctx.beginPath();
-      ctx.moveTo(0, -14); ctx.lineTo(5, 6); ctx.lineTo(0, 12); ctx.lineTo(-5, 6);
+      ctx.moveTo(0, -19); ctx.lineTo(6, 7); ctx.lineTo(0, 14); ctx.lineTo(-6, 7);
       ctx.closePath();
       ctx.fill();
       ctx.restore();
@@ -705,6 +802,26 @@ export function drawBurrower(ctx, enemy) {
 }
 
 export function drawGildedElite(ctx, enemy) {
+  ctx.save();
+  const pulse = 0.5 + 0.5 * Math.sin(enemy.age * 6);
+  ctx.translate(enemy.x, enemy.y);
+  ctx.strokeStyle = COLOURS.gilded;
+  ctx.globalAlpha = 0.65 + pulse * 0.35;
+  ctx.lineWidth = 3;
+  ctx.shadowColor = COLOURS.gilded;
+  ctx.shadowBlur = 16;
+  ctx.beginPath();
+  ctx.arc(0, 0, enemy.radius + 10 + pulse * 3, 0, Math.PI * 2);
+  ctx.stroke();
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + enemy.age * 2.2;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * (enemy.radius + 7), Math.sin(a) * (enemy.radius + 7));
+    ctx.lineTo(Math.cos(a) * (enemy.radius + 16), Math.sin(a) * (enemy.radius + 16));
+    ctx.stroke();
+  }
+  ctx.restore();
+  plainText(ctx, 'GILDED', enemy.x, enemy.y - enemy.radius - 20, 13, COLOURS.gilded, 'center', true);
   enemyBase(ctx, enemy, (c, e) => {
     mothWings(c, e, 24, '#fff3b0');
     c.fillStyle = e.colour.body;
@@ -965,6 +1082,15 @@ export function drawEnemy(ctx, enemy) {
 export function drawBullets(ctx, state) {
   for (const b of state.bullets) {
     ctx.save();
+    ctx.strokeStyle = b.colour;
+    ctx.globalAlpha = 0.55;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(b.x, b.y);
+    ctx.lineTo(b.x - b.vx * 0.035, b.y - b.vy * 0.035);
+    ctx.stroke();
+    ctx.restore();
+    ctx.save();
     ctx.translate(b.x, b.y);
     ctx.rotate(b.angle);
     ctx.fillStyle = b.colour;
@@ -981,6 +1107,26 @@ export function drawBullets(ctx, state) {
     ctx.restore();
   }
   for (const b of state.enemyBullets) {
+    ctx.save();
+    ctx.strokeStyle = b.kind === 'glob' ? '#a8ff5e' : COLOURS.bulletEnemy;
+    ctx.globalAlpha = 0.5;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(b.x, b.y);
+    ctx.lineTo(b.x - b.vx * 0.05, b.y - b.vy * 0.05);
+    ctx.stroke();
+    ctx.restore();
+    if (b.grazed) {
+      ctx.save();
+      ctx.strokeStyle = COLOURS.grazeChain;
+      ctx.lineWidth = 2;
+      ctx.shadowColor = COLOURS.grazeChain;
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.radius + 6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
     ctx.save();
     ctx.fillStyle = b.kind === 'glob' ? '#a8ff5e' : COLOURS.bulletEnemy;
     ctx.shadowColor = b.kind === 'glob' ? '#a8ff5e' : COLOURS.bulletEnemy;
@@ -1087,6 +1233,7 @@ export function drawHud(ctx, state) {
   ctx.fillRect(34, 72, 170 * Math.max(0, p.hp / maxHp), 11);
   ctx.restore();
   plainText(ctx, `HP ${Math.ceil(Math.max(0, p.hp))}`, 212, 83, 15, '#ffffff', 'left', true);
+  drawGrazeChainMeter(ctx, state);
   neonText(ctx, `WAVE ${state.wave}`, 1246, 46, 34, COLOURS.waveText, 'right');
   plainText(ctx, `${enemiesRemaining(state)} MOTHS LEFT`, 1246, 72, 16, '#cfd6ff', 'right', true);
   plainText(ctx, `${treesAliveCount(state)}/5 TREES`, 1246, 88, 13, '#7dffd4', 'right', true);
@@ -1273,12 +1420,12 @@ export function drawUpgradeDraft(ctx, state) {
   const stats = runStats(state);
   ctx.save();
   ctx.fillStyle = 'rgba(8,4,28,0.88)';
-  ctx.fillRect(340, 606, 600, 62);
+  ctx.fillRect(300, 606, 680, 62);
   ctx.strokeStyle = '#ffd75e';
-  ctx.strokeRect(340, 606, 600, 62);
+  ctx.strokeRect(300, 606, 680, 62);
   ctx.restore();
   plainText(ctx, `SCORE ${formatScore(stats.score)}   KILLS ${stats.kills}   ACCURACY ${stats.accuracy}%   BEST COMBO x${stats.bestCombo}   TREES ${stats.treesSaved}/5`, 640, 634, 17, '#ffffff', 'center', true);
-  plainText(ctx, `GEMS ${stats.gems}   GRAZES ${stats.grazes}   CHAINS ${stats.chains}   UPGRADES TAKEN ${state.mods.taken.length}`, 640, 656, 14, '#cfd6ff');
+  plainText(ctx, `GEMS ${stats.gems}   GRAZES ${stats.grazes}   CHAINS ${stats.chains}   BEST GRAZE CHAIN x${stats.bestGrazeChain}   UPGRADES TAKEN ${state.mods.taken.length}`, 640, 656, 14, '#cfd6ff');
 }
 
 function drawButton(ctx, rect, label, colour, sublabel = '') {
@@ -1299,6 +1446,7 @@ function drawButton(ctx, rect, label, colour, sublabel = '') {
 
 export function drawTitleScreen(ctx, state) {
   drawArena(ctx, state);
+  drawOrchardRings(ctx, state);
   for (const tree of state.trees) drawCrystalTree(ctx, tree, state);
   ctx.save();
   ctx.fillStyle = 'rgba(6,3,24,0.55)';
@@ -1306,14 +1454,14 @@ export function drawTitleScreen(ctx, state) {
   ctx.restore();
   neonText(ctx, 'PRISM HARVEST', 640, 150, 84, '#ffd75e', 'center', '#ff4fd8');
   neonText(ctx, 'NEON ORCHARD SIEGE', 640, 198, 34, '#39e6ff');
-  plainText(ctx, 'Shatter the shard-moths before they eat the five crystal trees. Risky grazes and chain-kills feed your combo.', 640, 240, 19, '#ffffff');
+  plainText(ctx, 'Shatter the shard-moths before they eat the five crystal trees. Graze bullets to build the GRAZE CHAIN — every 5 grazes feeds your combo toward x12.', 640, 240, 17, '#ffffff');
   const controls = [
     'WASD / ARROWS — move        MOUSE — aim        HOLD CLICK / J — fire',
     'SPACE / SHIFT — dash        E / RIGHT CLICK — Starfall Nova bomb',
     '1–3 — pick upgrade        P — pause        M — mute        R — instant restart',
   ];
   controls.forEach((line, i) => plainText(ctx, line, 640, 286 + i * 30, 18, '#cfd6ff', 'center', true));
-  plainText(ctx, '12 moth species · 9 prism weapons · 12 upgrades · 30 waves · 5 bosses', 640, 392, 20, '#7dffd4', 'center', true);
+  plainText(ctx, 'GRAZE CHAIN x12 · 12 moth species · 9 prism weapons · 12 upgrades · 30 waves · 5 bosses', 640, 392, 19, '#7dffd4', 'center', true);
   plainText(ctx, `BEST SCORE ${formatScore(state.bestScore)}`, 640, 428, 18, '#ffd75e', 'center', true);
   plainText(ctx, 'DIFFICULTY', 640, 462, 15, '#cfd6ff', 'center', true);
   drawButton(ctx, TITLE_BUTTONS.sprout, 'SPROUT', '#a8ff5e', 'gentle · score x0.8');
@@ -1325,28 +1473,46 @@ export function drawTitleScreen(ctx, state) {
 
 export function drawGameOverScreen(ctx, state) {
   drawArena(ctx, state);
+  drawOrchardRings(ctx, state);
   for (const tree of state.trees) drawCrystalTree(ctx, tree, state);
   ctx.save();
-  ctx.fillStyle = 'rgba(10,2,20,0.72)';
+  ctx.fillStyle = 'rgba(10,2,20,0.58)';
   ctx.fillRect(0, 0, ARENA.width, ARENA.height);
   ctx.restore();
+  drawParticles(ctx, state.fx);
   neonText(ctx, 'GAME OVER', 640, 170, 84, '#ff3b30', 'center', '#ff5e7a');
   plainText(ctx, state.deathCause || 'The moths prevail', 640, 212, 24, '#ffd0da', 'center', true);
   plainText(ctx, 'FINAL SCORE', 640, 262, 20, '#cfd6ff', 'center', true);
   neonText(ctx, formatScore(state.score), 640, 330, 72, '#ffffff', 'center', '#ffd75e');
+  if (state.score >= state.bestScore && state.score > 0) {
+    neonText(ctx, 'NEW BEST!', 830, 330, 30, COLOURS.gilded, 'left', COLOURS.gilded);
+  }
   const stats = runStats(state);
+  ctx.save();
+  ctx.fillStyle = 'rgba(8,4,28,0.88)';
+  ctx.strokeStyle = COLOURS.gilded;
+  ctx.lineWidth = 2.5;
+  ctx.shadowColor = COLOURS.gilded;
+  ctx.shadowBlur = 14;
+  ctx.beginPath();
+  ctx.roundRect(330, 348, 620, 232, 14);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
   const rows = [
     [`WAVE REACHED`, `${stats.wave}`],
     [`MOTHS SHATTERED`, `${stats.kills}`],
     [`ACCURACY`, `${stats.accuracy}%`],
     [`BEST COMBO`, `x${stats.bestCombo}`],
+    [`BEST GRAZE CHAIN`, `x${stats.bestGrazeChain}`],
     [`TREES SAVED`, `${stats.treesSaved} / 5`],
     [`GRAZES / CHAINS`, `${stats.grazes} / ${stats.chains}`],
+    [`GEMS HARVESTED`, `${stats.gems}`],
   ];
   rows.forEach(([label, value], i) => {
-    const y = 386 + i * 32;
-    plainText(ctx, label, 470, y, 19, '#cfd6ff', 'right', true);
-    plainText(ctx, value, 800, y, 19, '#ffffff', 'left', true);
+    const y = 382 + i * 26;
+    plainText(ctx, label, 610, y, 18, '#cfd6ff', 'right', true);
+    plainText(ctx, value, 660, y, 18, '#ffffff', 'left', true);
   });
   drawButton(ctx, GAMEOVER_RESTART_BUTTON, '↻ RESTART NOW', '#ffd75e', 'or press R — instant');
   drawHud(ctx, state);
@@ -1354,6 +1520,7 @@ export function drawGameOverScreen(ctx, state) {
 
 export function drawVictoryScreen(ctx, state) {
   drawArena(ctx, state);
+  drawOrchardRings(ctx, state);
   for (const tree of state.trees) drawCrystalTree(ctx, tree, state);
   ctx.save();
   ctx.fillStyle = 'rgba(6,10,24,0.66)';
@@ -1388,6 +1555,7 @@ export function render(ctx, state) {
     return;
   }
   drawArena(ctx, state);
+  drawOrchardRings(ctx, state);
   for (const tree of state.trees) drawCrystalTree(ctx, tree, state);
   drawGemsAndPickups(ctx, state);
   const sorted = state.enemies.slice().sort((a, b) => a.y - b.y);

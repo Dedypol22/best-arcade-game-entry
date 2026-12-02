@@ -1,12 +1,12 @@
 // shots.js — deterministic screenshot states (?shot=cover|boss|upgrade|
 // gameover&seed=7). Each state freezes a dense, attractive moment with
-// fixed entities, bullets mid-flight and popups visible, so the four
-// screenshots reproduce exactly.
+// fixed entities, bullets mid-flight, graze-chain HUD state and popups
+// visible, so the four screenshots reproduce exactly.
 
 import { spawnEnemy } from './enemies.js';
 import { spawnBoss, wavePatternFor } from './waves.js';
 import { draftUpgradeChoices } from './weapons.js';
-import { burstShards, burstSparks, spawnDamageNumber, spawnScorePopup, addDashTrailPoint } from './particles.js';
+import { burstGrazeChain, burstShards, burstSparks, spawnDamageNumber, spawnHitstopRing, spawnNovaRing, spawnScorePopup, addDashTrailPoint } from './particles.js';
 import { angleTo } from './random.js';
 
 function place(state, species, x, y, overrides = {}) {
@@ -44,7 +44,7 @@ function midFlightBullets(state, count, spread = 0.16) {
   }
 }
 
-function enemyBullet(state, x, y, angle, speed = 200, kind = 'shard') {
+function enemyBullet(state, x, y, angle, speed = 200, kind = 'shard', grazed = false) {
   state.enemyBullets.push({
     x, y,
     vx: Math.cos(angle) * speed,
@@ -55,10 +55,23 @@ function enemyBullet(state, x, y, angle, speed = 200, kind = 'shard') {
     colour: '#ff5e7a',
     life: 4,
     fromPlayer: false,
-    grazed: false,
+    grazed,
     sourceSpecies: 'spitter',
     sourceName: 'Spitter Moth',
   });
+}
+
+function spreadFx(state, seconds) {
+  for (const p of state.fx.particles) {
+    p.x += p.vx * seconds;
+    p.y += p.vy * seconds;
+    p.rotation += p.spin * seconds;
+    p.life = Math.max(0.12, p.life - seconds * 0.5);
+  }
+  for (const ring of state.fx.rings) {
+    ring.radius = ring.maxRadius * 0.55;
+    ring.life = ring.maxLife * 0.8;
+  }
 }
 
 function baseShotState(state) {
@@ -76,124 +89,207 @@ function baseShotState(state) {
   state.trees[2].hp = 112;
   state.trees[3].hp = 82;
   state.trees[4].hp = 38;
+  state.grazeChain = 0;
+  state.grazeChainTimer = 0;
+  state.bestGrazeChain = 0;
+  state.gildedSurgeCount = 0;
+  state.hitstopTimer = 0;
 }
 
 export function shotCover(state) {
   baseShotState(state);
-  state.wave = 7;
-  state.waveName = wavePatternFor(7).name;
+  state.wave = 17;
+  state.waveName = wavePatternFor(17).name;
   state.waveBannerTimer = 0;
-  state.score = 24860;
-  state.combo = 8;
-  state.bestCombo = 9;
-  state.comboTimer = 3.1;
-  state.kills = 96;
-  state.gemsCollected = 23;
-  state.shotsFired = 412;
-  state.shotsHit = 301;
-  state.player.weapon = 'triFan';
-  state.player.weaponTimer = 14;
+  state.score = 86420;
+  state.combo = 12;
+  state.bestCombo = 12;
+  state.comboTimer = 3.6;
+  state.grazeChain = 13;
+  state.grazeChainTimer = 2.2;
+  state.bestGrazeChain = 13;
+  state.grazeCount = 48;
+  state.chainKillCount = 31;
+  state.kills = 342;
+  state.gemsCollected = 47;
+  state.shotsFired = 980;
+  state.shotsHit = 760;
+  state.player.x = 620;
+  state.player.y = 430;
+  state.player.aimAngle = -0.7;
+  state.player.hp = 86;
+  state.player.lives = 3;
+  state.player.novas = 2;
+  state.player.weapon = 'orbitBlades';
+  state.player.weaponTimer = 12;
+  state.player.orbitAngle = 0.7;
   state.player.muzzleFlash = 0.9;
-  place(state, 'mite', 430, 330);
-  place(state, 'mite', 470, 290);
-  place(state, 'dartwing', 830, 300);
-  place(state, 'bulwark', 965, 480, { hp: 14 });
-  place(state, 'splitter', 300, 480);
-  place(state, 'spitter', 1010, 250);
-  place(state, 'orbiter', 760, 180);
-  place(state, 'kamikaze', 380, 560);
-  place(state, 'elite', 1100, 520);
-  place(state, 'mender', 180, 230);
-  place(state, 'weaver', 250, 600);
-  place(state, 'shieldbearer', 1080, 380);
+  state.trees[0].hp = 88;
+  state.trees[1].hp = 30;
+  state.trees[2].hp = 104;
+  state.trees[3].hp = 66;
+  state.trees[4].hp = 92;
+  place(state, 'mite', 360, 300);
+  place(state, 'mite', 405, 340);
+  place(state, 'mite', 330, 360);
+  place(state, 'mite', 900, 560);
+  place(state, 'mite', 150, 500);
+  place(state, 'dartwing', 830, 230);
+  place(state, 'dartwing', 520, 200);
+  place(state, 'dartwing', 1050, 600);
+  place(state, 'bulwark', 965, 470, { hp: 14 });
+  place(state, 'bulwark', 250, 200);
+  place(state, 'splitter', 300, 520);
+  place(state, 'splitter', 760, 600);
+  place(state, 'spitter', 1010, 240);
+  place(state, 'spitter', 180, 330);
+  place(state, 'orbiter', 760, 190);
+  place(state, 'orbiter', 440, 580);
+  place(state, 'kamikaze', 480, 260);
+  place(state, 'kamikaze', 1120, 300);
+  place(state, 'weaver', 250, 620);
+  place(state, 'weaver', 900, 350);
+  place(state, 'shieldbearer', 1015, 420);
+  place(state, 'mender', 700, 280);
   place(state, 'burrower', 560, 620);
-  midFlightBullets(state, 12);
-  enemyBullet(state, 950, 280, 2.6, 200, 'glob');
-  enemyBullet(state, 920, 310, 2.75, 200, 'glob');
-  enemyBullet(state, 700, 230, 1.9, 230, 'shard');
-  state.gems.push({ x: 520, y: 520, vx: 0, vy: 0, value: 30, age: 1 });
-  state.gems.push({ x: 560, y: 545, vx: 0, vy: 0, value: 30, age: 1 });
-  state.gems.push({ x: 700, y: 500, vx: 0, vy: 0, value: 30, age: 1 });
-  state.gems.push({ x: 330, y: 420, vx: 0, vy: 0, value: 30, age: 1 });
+  place(state, 'elite', 1140, 470);
+  place(state, 'elite', 118, 200);
+  midFlightBullets(state, 26);
+  enemyBullet(state, 980, 270, 2.6, 200, 'glob');
+  enemyBullet(state, 940, 300, 2.75, 200, 'glob');
+  enemyBullet(state, 960, 320, 2.4, 200, 'glob');
+  enemyBullet(state, 210, 350, 0.5, 200, 'glob');
+  enemyBullet(state, 230, 330, 0.3, 200, 'glob');
+  enemyBullet(state, 250, 360, 0.7, 200, 'glob');
+  for (let i = 0; i < 10; i++) {
+    const a = -0.4 + i * 0.28;
+    const r = 55 + (i % 3) * 10;
+    enemyBullet(state, 620 + Math.cos(a) * r, 430 + Math.sin(a) * r, a + 1.2, 210, 'shard', i % 2 === 0);
+  }
+  for (const [gx, gy] of [[520, 520], [560, 545], [700, 500], [330, 420], [840, 420], [460, 470], [980, 540], [220, 560]]) {
+    state.gems.push({ x: gx, y: gy, vx: 0, vy: 0, value: 30, age: 1 });
+  }
   state.pickups.push({ x: 820, y: 560, weapon: 'ricochetShard', age: 2, radius: 16 });
+  state.pickups.push({ x: 380, y: 430, weapon: 'emberScatter', age: 2, radius: 16 });
   state.webs.push({ x: 480, y: 600, radius: 52, life: 8 });
-  spawnScorePopup(state.fx, 830, 268, '+640 x8', '#ffffff');
-  spawnScorePopup(state.fx, 965, 428, '+1,600 x8', '#ffd75e', true);
-  spawnScorePopup(state.fx, 600, 396, 'GRAZE +25', '#7dffd4');
-  spawnDamageNumber(state.fx, 862, 292, 2, true);
-  spawnDamageNumber(state.fx, 965, 452, 1, false);
-  burstShards(state.fx, 700, 360, '#ff5e7a', 10, state.rng, 200);
-  state.spawnQueue = ['mite', 'dartwing', 'mite', 'orbiter', 'splitter'];
+  state.webs.push({ x: 880, y: 300, radius: 52, life: 8 });
+  burstShards(state.fx, 830, 230, '#39e6ff', 12, state.rng, 220);
+  burstShards(state.fx, 360, 300, '#a8ff5e', 10, state.rng, 220);
+  burstShards(state.fx, 965, 470, '#ff9a3d', 12, state.rng, 220);
+  burstGrazeChain(state.fx, 620, 430, state.rng);
+  spawnScorePopup(state.fx, 965, 410, '+2,400 x12', '#ffd700', true);
+  spawnScorePopup(state.fx, 620, 360, 'GRAZE CHAIN x13', '#7dffd4', true);
+  spawnScorePopup(state.fx, 430, 300, 'CHAIN +600', '#ffffff');
+  spawnScorePopup(state.fx, 680, 390, 'GRAZE +85', '#7dffd4');
+  spawnDamageNumber(state.fx, 850, 210, 4, true);
+  spawnDamageNumber(state.fx, 960, 440, 2, false);
+  spawnDamageNumber(state.fx, 340, 330, 3, true);
+  spawnDamageNumber(state.fx, 760, 580, 2, false);
+  spreadFx(state, 0.35);
+  state.gateGlow = { x: 1210, y: 400 };
+  state.spawnQueue = ['elite', 'dartwing', 'mite', 'kamikaze', 'orbiter', 'mite'];
   return state;
 }
 
 export function shotBoss(state) {
   baseShotState(state);
-  state.wave = 10;
-  state.waveName = wavePatternFor(10).name;
+  state.wave = 20;
+  state.waveName = wavePatternFor(20).name;
   state.waveBannerTimer = 0;
-  state.score = 38420;
-  state.combo = 6;
-  state.bestCombo = 8;
-  state.comboTimer = 2.4;
-  state.kills = 151;
-  state.gemsCollected = 31;
-  state.shotsFired = 640;
-  state.shotsHit = 470;
-  state.player.x = 520;
-  state.player.y = 520;
-  state.player.aimAngle = -0.85;
+  state.score = 112480;
+  state.combo = 9;
+  state.bestCombo = 12;
+  state.comboTimer = 2.6;
+  state.grazeChain = 7;
+  state.grazeChainTimer = 1.8;
+  state.bestGrazeChain = 11;
+  state.grazeCount = 52;
+  state.chainKillCount = 28;
+  state.kills = 438;
+  state.gemsCollected = 63;
+  state.shotsFired = 1210;
+  state.shotsHit = 905;
+  state.player.x = 500;
+  state.player.y = 540;
+  state.player.aimAngle = angleTo(500, 540, 830, 290);
   state.player.weapon = 'piercingLance';
-  state.player.weaponTimer = 16;
+  state.player.weaponTimer = 14;
   state.player.muzzleFlash = 0.9;
   state.player.dashTimer = 0.1;
   state.player.dashDx = 0.7;
   state.player.dashDy = -0.7;
   state.player.invulnerableUntil = state.time + 0.2;
-  for (let i = 0; i < 8; i++) addDashTrailPoint(state.fx, 520 - i * 16, 520 + i * 16);
-  const boss = spawnBoss('shardmother', state);
-  boss.x = 820;
-  boss.y = 300;
-  boss.hp = Math.round(boss.maxHp * 0.62);
-  boss.age = 3.4;
-  boss.facing = angleTo(820, 300, 520, 520);
+  for (let i = 0; i < 8; i++) addDashTrailPoint(state.fx, 500 - i * 16, 540 + i * 14);
+  spawnNovaRing(state.fx, 500, 540, '#ffffff');
+  spawnHitstopRing(state.fx, 500, 540);
+  state.banner = 'STARFALL NOVA — HITSTOP';
+  state.bannerTimer = 0.8;
+  state.bannerColour = '#ffffff';
+  const boss = spawnBoss('mothking', state);
+  boss.x = 830;
+  boss.y = 290;
+  boss.hp = Math.round(boss.maxHp * 0.42);
+  boss.phase = 2;
+  boss.phaseFlash = 0.25;
+  boss.age = 4.2;
+  boss.facing = angleTo(830, 290, 500, 540);
   state.boss = boss;
   state.enemies.push(boss);
   place(state, 'mite', 700, 420);
   place(state, 'mite', 940, 430);
   place(state, 'mite', 860, 480);
+  place(state, 'mite', 300, 400);
   place(state, 'dartwing', 1060, 260);
+  place(state, 'dartwing', 220, 240);
   place(state, 'spitter', 300, 210);
   place(state, 'splitter', 1120, 470);
   place(state, 'kamikaze', 210, 520);
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2 + 0.4;
-    enemyBullet(state, 820 + Math.cos(a) * 130, 300 + Math.sin(a) * 130, a, 190, 'shard');
+  place(state, 'weaver', 640, 620);
+  place(state, 'elite', 1140, 340);
+  state.webs.push({ x: 700, y: 500, radius: 52, life: 8 });
+  state.webs.push({ x: 900, y: 380, radius: 52, life: 8 });
+  state.webs.push({ x: 400, y: 300, radius: 52, life: 8 });
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 + 0.3;
+    enemyBullet(state, 830 + Math.cos(a) * 175, 290 + Math.sin(a) * 175, a, 190, 'shard', i % 4 === 0);
   }
-  midFlightBullets(state, 6, 0.02);
-  state.gems.push({ x: 640, y: 580, vx: 0, vy: 0, value: 30, age: 1 });
-  state.gems.push({ x: 680, y: 600, vx: 0, vy: 0, value: 30, age: 1 });
-  spawnScorePopup(state.fx, 700, 386, '+400 x6', '#ffffff');
-  spawnDamageNumber(state.fx, 820, 236, 3, true);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + 0.55;
+    enemyBullet(state, 830 + Math.cos(a) * 115, 290 + Math.sin(a) * 115, a, 190, 'shard', false);
+  }
+  for (let i = 0; i < 4; i++) {
+    const a = angleTo(830, 290, 500, 540) + (i - 1.5) * 0.12;
+    enemyBullet(state, 830 + Math.cos(a) * (180 + i * 40), 290 + Math.sin(a) * (180 + i * 40), a, 230, 'glob');
+  }
+  midFlightBullets(state, 8, 0.02);
+  burstShards(state.fx, 640, 200, '#7dffd4', 14, state.rng, 240);
+  burstSparks(state.fx, 830, 290, '#7dffd4', 10, state.rng);
+  for (const [gx, gy] of [[640, 580], [680, 600], [560, 470], [760, 540]]) {
+    state.gems.push({ x: gx, y: gy, vx: 0, vy: 0, value: 30, age: 1 });
+  }
+  spawnScorePopup(state.fx, 700, 386, '+900 x9', '#ffffff');
+  spawnScorePopup(state.fx, 500, 470, 'GRAZE CHAIN x7', '#7dffd4', true);
+  spawnDamageNumber(state.fx, 830, 226, 5, true);
   spawnDamageNumber(state.fx, 700, 400, 3, false);
-  burstSparks(state.fx, 820, 300, '#ff5e7a', 8, state.rng);
-  state.spawnQueue = ['mite', 'mite'];
+  spreadFx(state, 0.4);
+  state.spawnQueue = ['weaver', 'mite', 'mite'];
   return state;
 }
 
 export function shotUpgrade(state) {
   baseShotState(state);
-  state.wave = 7;
-  state.waveName = wavePatternFor(7).name;
-  state.score = 24860;
+  state.wave = 17;
+  state.waveName = wavePatternFor(17).name;
+  state.score = 86420;
   state.combo = 1;
-  state.bestCombo = 9;
-  state.kills = 118;
-  state.gemsCollected = 27;
-  state.shotsFired = 520;
-  state.shotsHit = 388;
-  state.grazeCount = 14;
-  state.chainKillCount = 9;
+  state.bestCombo = 12;
+  state.bestGrazeChain = 13;
+  state.kills = 360;
+  state.gemsCollected = 49;
+  state.shotsFired = 1010;
+  state.shotsHit = 782;
+  state.grazeCount = 48;
+  state.chainKillCount = 31;
   state.player.weapon = 'triFan';
   state.player.weaponTimer = 9;
   state.mods.taken = ['damage', 'crit'];
@@ -214,19 +310,29 @@ export function shotUpgrade(state) {
 
 export function shotGameOver(state) {
   baseShotState(state);
-  state.wave = 12;
-  state.score = 61240;
-  state.bestScore = 61240;
-  state.bestCombo = 11;
-  state.kills = 264;
-  state.shotsFired = 1180;
-  state.shotsHit = 861;
-  state.gemsCollected = 58;
-  state.grazeCount = 31;
-  state.chainKillCount = 22;
+  state.wave = 19;
+  state.waveName = wavePatternFor(19).name;
+  state.score = 128940;
+  state.bestScore = 128940;
+  state.bestCombo = 12;
+  state.bestGrazeChain = 16;
+  state.kills = 512;
+  state.shotsFired = 1640;
+  state.shotsHit = 1279;
+  state.gemsCollected = 96;
+  state.grazeCount = 74;
+  state.chainKillCount = 41;
+  state.trees[0].hp = 96;
+  state.trees[1].hp = 0;
+  state.trees[2].hp = 64;
+  state.trees[3].hp = 22;
   state.trees[4].hp = 0;
-  state.trees[1].hp = 22;
-  state.trees[3].hp = 47;
+  burstShards(state.fx, 220, 300, '#ffd700', 20, state.rng, 280);
+  burstShards(state.fx, 1060, 300, '#ffd700', 20, state.rng, 280);
+  burstGrazeChain(state.fx, 640, 240, state.rng);
+  burstSparks(state.fx, 640, 250, '#ffffff', 16, state.rng);
+  burstShards(state.fx, 850, 470, '#39e6ff', 14, state.rng, 240);
+  spreadFx(state, 0.45);
   state.deathCause = 'Shattered by a Dartwing dive';
   state.killerSpecies = 'dartwing';
   state.player.lives = 0;

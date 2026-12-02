@@ -131,7 +131,29 @@ window.__game = {
   get frame() { return state.frame; },
   get weapon() { return state.player.weapon; },
   get novas() { return state.player.novas; },
+  get grazeChain() { return state.grazeChain; },
+  get bestGrazeChain() { return state.bestGrazeChain; },
+  get gildedSurges() { return state.gildedSurgeCount; },
+  get hitstop() { return state.hitstopTimer > 0; },
   get invulnerable() { return state.time < state.player.invulnerableUntil; },
+  nova() { return fireNovaBomb(state, []); },
+  spawnGrazeBullet() {
+    const p = state.player;
+    state.enemyBullets.push({
+      x: p.x + 44, y: p.y,
+      vx: 0, vy: 200,
+      radius: 5,
+      damage: 12,
+      kind: 'shard',
+      colour: '#ff5e7a',
+      life: 4,
+      fromPlayer: false,
+      grazed: false,
+      sourceSpecies: 'spitter',
+      sourceName: 'Spitter Moth',
+    });
+    return true;
+  },
   start(difficulty = 'guardian') {
     startRun(state, difficulty);
     return state.mode;

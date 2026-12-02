@@ -1,5 +1,6 @@
-// particles.js — shard bursts per species colour, floating score
-// popups, damage numbers, muzzle flashes and screen shake.
+// particles.js — shard bursts per species colour, graze-chain bursts,
+// hitstop rings, floating score popups, damage numbers, muzzle
+// flashes and screen shake.
 
 export function makeParticleSystem() {
   return {
@@ -68,6 +69,16 @@ export function spawnDamageNumber(fx, x, y, amount, crit = false) {
     small: true,
   });
   if (fx.popups.length > 60) fx.popups.splice(0, fx.popups.length - 60);
+}
+
+export function burstGrazeChain(fx, x, y, rng) {
+  burstShards(fx, x, y, '#7dffd4', 16, rng, 280);
+  burstSparks(fx, x, y, '#ffffff', 12, rng);
+  burstSparks(fx, x, y, '#7dffd4', 8, rng);
+}
+
+export function spawnHitstopRing(fx, x, y) {
+  fx.rings.push({ x, y, radius: 10, maxRadius: 150, life: 0.3, maxLife: 0.3, colour: '#ffffff' });
 }
 
 export function spawnNovaRing(fx, x, y, colour = '#ffffff') {
